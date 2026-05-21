@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>OpenDesk — Anonymous Workplace Feedback</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #1a1a24;
+    --border: #2a2a3a;
+    --accent: #00e5a0;
+    --accent2: #7b61ff;
+    --warn: #ff6b6b;
+    --text: #e8e8f0;
+    --muted: #666680;
+    --positive: #00e5a0;
+    --neutral: #7b61ff;
+    --negative: #ff6b6b;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 1000;
+    opacity: 0.4;
+  }
+
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,160,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,160,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    backdrop-filter: blur(20px);
+    background: rgba(10,10,15,0.85);
+    border-bottom: 1px solid var(--border);
+    padding: 0 2rem;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 1.3rem;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo-dot {
+    width: 10px; height: 10px;
+    background: var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 12px var(--accent);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.8); }
+  }
+
+  .header-actions { display: flex; gap: 12px; align-items: center; }
+
+  .ws-badge {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.68rem;
+    background: rgba(0,229,160,0.08);
+    border: 1px solid rgba(0,229,160,0.2);
+    color: var(--accent);
+    padding: 5px 12px;
+    border-radius: 100px;
+    letter-spacing: 0.06em;
+  }
+  .ws-badge.visible { display: flex; }
+
+  .btn {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    border: none;
+  }
+
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+    font-weight: 600;
+  }
+  .btn-primary:hover { background: #00ffb3; box-shadow: 0 0 20px rgba(0,229,160,0.4); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-danger {
+    background: transparent;
+    border: 1px solid var(--warn);
+    color: var(--warn);
+    font-size: 0.7rem;
+    padding: 5px 10px;
+  }
+  .btn-danger:hover { background: rgba(255,107,107,0.1); }
+
+  .app {
+    position: relative;
+    z-index: 1;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 2rem;
+  }
+
+  .hero {
+    text-align: center;
+    padding: 4rem 0 3rem;
+    animation: fadeUp 0.6s ease both;
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(24px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    background: rgba(0,229,160,0.08);
+    border: 1px solid rgba(0,229,160,0.2);
+    color: var(--accent);
+    padding: 6px 14px;
+    border-radius: 100px;
+    margin-bottom: 1.5rem;
+  }
+
+  .hero h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(2.5rem, 5vw, 4rem);
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    margin-bottom: 1rem;
+  }
+
+  .hero h1 span {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .hero p {
+    font-size: 0.95rem;
+    color: var(--muted);
+    max-width: 500px;
+    margin: 0 auto 2rem;
+    line-height: 1.7;
+  }
+
+  /* No workspace CTA */
+  .no-ws-cta {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 1.5rem;
+  }
+  .no-ws-cta.show { display: flex; }
+  .no-ws-cta p { font-size: 0.8rem; color: var(--muted); }
+  .no-ws-cta .cta-btns { display: flex; gap: 10px; }
+
+  .stats-bar {
+    display: flex;
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 2.5rem;
+    animation: fadeUp 0.6s ease 0.1s both;
+  }
+
+  .stat {
+    flex: 1;
+    background: var(--surface);
+    padding: 1.2rem;
+    text-align: center;
+  }
+
+  .stat-num {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.6rem;
+    font-weight: 700;
+    display: block;
+  }
+
+  .stat-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    gap: 2rem;
+    align-items: start;
+  }
+
+  @media (max-width: 860px) {
+    .two-col { grid-template-columns: 1fr; }
+  }
+
+  .feed-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.8rem;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .feed-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .filters {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .filter-btn {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    transition: all 0.2s;
+  }
+  .filter-btn:hover, .filter-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,229,160,0.05);
+  }
+
+  .search-wrap {
+    position: relative;
+    margin-bottom: 1rem;
+  }
+  .search-wrap input {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.8rem;
+    padding: 9px 12px 9px 34px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .search-wrap input:focus { border-color: var(--accent); }
+  .search-wrap input::placeholder { color: var(--muted); }
+  .search-icon {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 14px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  .feedback-list { display: flex; flex-direction: column; gap: 12px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.4rem;
+    transition: border-color 0.2s, transform 0.2s;
+    animation: fadeUp 0.5s ease both;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+
+  .card.positive::before { background: var(--positive); }
+  .card.neutral::before  { background: var(--neutral); }
+  .card.negative::before { background: var(--negative); }
+
+  .card:hover { border-color: var(--accent2); transform: translateY(-2px); }
+
+  .card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 0.8rem;
+    gap: 12px;
+  }
+
+  .card-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  .token-id {
+    font-size: 0.65rem;
+    color: var(--muted);
+    font-style: italic;
+    letter-spacing: 0.05em;
+  }
+
+  .category-tag {
+    font-size: 0.6rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+  }
+
+  .tag-culture    { background: rgba(123,97,255,0.15); color: #a78bfa; border: 1px solid rgba(123,97,255,0.3); }
+  .tag-management { background: rgba(251,191,36,0.1);  color: #fbbf24; border: 1px solid rgba(251,191,36,0.25); }
+  .tag-tools      { background: rgba(56,189,248,0.1);  color: #38bdf8; border: 1px solid rgba(56,189,248,0.25); }
+  .tag-process    { background: rgba(0,229,160,0.1);   color: #00e5a0; border: 1px solid rgba(0,229,160,0.25); }
+  .tag-other      { background: rgba(255,107,107,0.1); color: #ff6b6b; border: 1px solid rgba(255,107,107,0.2); }
+
+  .sentiment-badge {
+    font-size: 0.6rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 100px;
+    white-space: nowrap;
+  }
+  .badge-positive { background: rgba(0,229,160,0.1);  color: var(--positive); border: 1px solid rgba(0,229,160,0.2); }
+  .badge-neutral  { background: rgba(123,97,255,0.1); color: var(--neutral);  border: 1px solid rgba(123,97,255,0.2); }
+  .badge-negative { background: rgba(255,107,107,0.1);color: var(--negative); border: 1px solid rgba(255,107,107,0.2); }
+
+  .card-body {
+    font-size: 0.88rem;
+    line-height: 1.7;
+    color: #c8c8d8;
+    margin-bottom: 1rem;
+  }
+
+  .card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .card-footer-left { display: flex; align-items: center; gap: 8px; }
+  .card-time { font-size: 0.65rem; color: var(--muted); }
+
+  .upvote-btn {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .upvote-btn:hover, .upvote-btn.voted {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: rgba(0,229,160,0.06);
+  }
+
+  .sidebar { display: flex; flex-direction: column; gap: 1.5rem; }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    animation: fadeUp 0.6s ease 0.2s both;
+  }
+
+  .panel-header {
+    padding: 1rem 1.2rem;
+    border-bottom: 1px solid var(--border);
+    font-family: 'Syne', sans-serif;
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .panel-header-left { display: flex; align-items: center; gap: 8px; }
+  .panel-header span { font-size: 0.85rem; }
+
+  .panel-body { padding: 1.2rem; }
+
+  .form-group { margin-bottom: 1rem; }
+
+  .form-label {
+    display: block;
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .form-input, .form-select, .form-textarea {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.82rem;
+    padding: 10px 12px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .form-input:focus, .form-select:focus, .form-textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(0,229,160,0.08);
+  }
+
+  .form-textarea { resize: vertical; min-height: 100px; line-height: 1.6; }
+  .form-select option { background: var(--surface2); }
+
+  .char-counter {
+    text-align: right;
+    font-size: 0.62rem;
+    color: var(--muted);
+    margin-top: 4px;
+    transition: color 0.2s;
+  }
+  .char-counter.warn  { color: #fbbf24; }
+  .char-counter.limit { color: var(--warn); }
+
+  .anon-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.68rem;
+    color: var(--muted);
+    background: rgba(0,229,160,0.04);
+    border: 1px solid rgba(0,229,160,0.12);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 1rem;
+  }
+
+  .anon-dot { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; flex-shrink: 0; animation: pulse 2s ease-in-out infinite; }
+
+  .chart-bars { display: flex; flex-direction: column; gap: 10px; }
+
+  .chart-row { display: flex; align-items: center; gap: 10px; }
+
+  .chart-label {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+    width: 60px;
+    text-transform: uppercase;
+    flex-shrink: 0;
+  }
+
+  .chart-track {
+    flex: 1;
+    height: 8px;
+    background: var(--surface2);
+    border-radius: 100px;
+    overflow: hidden;
+  }
+
+  .chart-fill {
+    height: 100%;
+    border-radius: 100px;
+    transition: width 1s cubic-bezier(0.4,0,0.2,1);
+    width: 0%;
+  }
+
+  .fill-positive { background: linear-gradient(90deg, var(--positive), #00ffb3); }
+  .fill-neutral  { background: linear-gradient(90deg, var(--neutral), #a78bfa); }
+  .fill-negative { background: linear-gradient(90deg, var(--negative), #ff8e8e); }
+
+  .chart-pct { font-size: 0.65rem; color: var(--muted); width: 30px; text-align: right; }
+
+  .theme-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.78rem;
+  }
+  .theme-item:last-child { border-bottom: none; }
+
+  .theme-name { display: flex; align-items: center; gap: 8px; }
+  .theme-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
+  .theme-count {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    backdrop-filter: blur(6px);
+    z-index: 500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .modal-overlay.open { opacity: 1; pointer-events: all; }
+
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 2rem;
+    max-width: 480px;
+    width: 100%;
+    transform: translateY(20px);
+    transition: transform 0.3s ease;
+    position: relative;
+  }
+  .modal-overlay.open .modal { transform: translateY(0); }
+
+  .modal-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.2rem;
+    font-weight: 700;
+    margin-bottom: 0.4rem;
+  }
+
+  .modal-sub { font-size: 0.78rem; color: var(--muted); margin-bottom: 1.5rem; line-height: 1.6; }
+
+  .token-display {
+    background: var(--surface2);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 1rem;
+    text-align: center;
+    margin: 1rem 0;
+  }
+
+  .token-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    word-break: break-all;
+  }
+
+  .token-hint { font-size: 0.65rem; color: var(--muted); margin-top: 6px; }
+
+  .modal-close {
+    position: absolute;
+    top: 1rem; right: 1rem;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 6px;
+    width: 32px; height: 32px;
+    cursor: pointer;
+    font-size: 1rem;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.2s;
+  }
+  .modal-close:hover { border-color: var(--warn); color: var(--warn); }
+
+  .toast {
+    position: fixed;
+    bottom: 2rem;
+    right: 2rem;
+    background: var(--surface2);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    padding: 12px 18px;
+    font-size: 0.78rem;
+    color: var(--accent);
+    z-index: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transform: translateY(80px);
+    opacity: 0;
+    transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1);
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .toast.error { border-color: var(--warn); color: var(--warn); }
+
+  .empty-state {
+    text-align: center;
+    padding: 3rem 1rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  .empty-state .icon { font-size: 2.5rem; margin-bottom: 0.5rem; }
+
+  .view-toggle {
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 1.5rem;
+  }
+
+  .view-tab {
+    flex: 1;
+    padding: 8px;
+    text-align: center;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    transition: all 0.2s;
+  }
+  .view-tab.active { background: var(--surface2); color: var(--accent); }
+
+  .manager-panel { display: none; }
+  .manager-panel.active { display: block; }
+
+  .lock-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(10,10,15,0.92);
+    backdrop-filter: blur(8px);
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    border-radius: 8px;
+    padding: 2rem;
+    text-align: center;
+  }
+  .lock-overlay .lock-icon { font-size: 3rem; }
+  .lock-overlay h3 { font-family: 'Syne', sans-serif; font-size: 1.1rem; font-weight: 700; }
+  .lock-overlay p { font-size: 0.78rem; color: var(--muted); max-width: 300px; line-height: 1.6; }
+  .lock-overlay .lock-form { display: flex; gap: 8px; margin-top: 0.5rem; width: 100%; max-width: 320px; }
+  .lock-overlay .lock-form input {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.82rem;
+    padding: 10px 12px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .lock-overlay .lock-form input:focus { border-color: var(--accent); }
+  #managerView { position: relative; min-height: 300px; }
+
+  .insight-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem;
+    margin-bottom: 10px;
+  }
+
+  .insight-label {
+    font-size: 0.62rem;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .insight-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.3rem;
+    font-weight: 700;
+  }
+
+  .score-ring {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin: 1rem 0;
+  }
+
+  .ring-wrap { position: relative; width: 80px; height: 80px; flex-shrink: 0; }
+  .ring-wrap svg { transform: rotate(-90deg); }
+
+  .ring-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Syne', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: var(--accent);
+  }
+
+  .ring-desc { font-size: 0.75rem; color: var(--muted); line-height: 1.6; }
+
+  .trend-canvas-wrap {
+    width: 100%;
+    height: 120px;
+    position: relative;
+    margin-top: 0.5rem;
+  }
+  .trend-canvas-wrap canvas { width: 100% !important; height: 100% !important; }
+
+  .action-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.75rem;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    transition: opacity 0.3s;
+  }
+  .action-item:last-child { border-bottom: none; }
+  .action-item.done { opacity: 0.4; text-decoration: line-through; }
+  .action-check {
+    width: 18px; height: 18px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    transition: all 0.2s;
+    background: transparent;
+  }
+  .action-check:hover { border-color: var(--accent); color: var(--accent); }
+  .action-item.done .action-check { background: var(--accent); border-color: var(--accent); color: #000; }
+
+  .ws-info {
+    background: rgba(0,229,160,0.04);
+    border: 1px solid rgba(0,229,160,0.15);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 0.72rem;
+    color: var(--muted);
+    margin-bottom: 1rem;
+    display: none;
+  }
+  .ws-info.visible { display: block; }
+  .ws-info strong { color: var(--accent); }
+  .ws-code {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.85rem;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    margin-top: 4px;
+  }
+
+  .btn-export {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+  .btn-export:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  .delete-section {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+  .delete-section .form-label { color: var(--warn); }
+
+  .manager-feed-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    OpenDesk
+  </div>
+  <div class="header-actions">
+    <span class="ws-badge" id="wsBadge">🔒 <span id="wsNameDisplay"></span></span>
+    <button class="btn btn-ghost" onclick="openModal('joinModal')">Join Workspace</button>
+    <button class="btn btn-primary" onclick="openModal('createModal')">+ New Workspace</button>
+  </div>
+</header>
+
+<div class="app">
+
+  <div class="hero">
+    <div class="hero-badge">🔒 100% Anonymous · No tracking</div>
+    <h1>Your voice,<br/><span>without the fear.</span></h1>
+    <p>Submit anonymous feedback to your workplace. Managers see themes and sentiment — never who said what.</p>
+    <div class="no-ws-cta show" id="noWsCta">
+      <p>Get started by joining or creating a workspace</p>
+      <div class="cta-btns">
+        <button class="btn btn-ghost" onclick="openModal('joinModal')">Join Workspace</button>
+        <button class="btn btn-primary" onclick="openModal('createModal')">Create Workspace</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stats-bar">
+    <div class="stat">
+      <span class="stat-num" id="stat-total">—</span>
+      <span class="stat-label">Submissions</span>
+    </div>
+    <div class="stat">
+      <span class="stat-num" style="color:var(--accent)" id="stat-pos">—</span>
+      <span class="stat-label">Positive</span>
+    </div>
+    <div class="stat">
+      <span class="stat-num" style="color:var(--neutral)" id="stat-workspaces">—</span>
+      <span class="stat-label">Workspace</span>
+    </div>
+    <div class="stat">
+      <span class="stat-num" style="color:var(--warn)" id="stat-actions">—</span>
+      <span class="stat-label">Open Actions</span>
+    </div>
+  </div>
+
+  <div class="view-toggle">
+    <button class="view-tab active" onclick="switchView('employee')">👤 Employee View</button>
+    <button class="view-tab" onclick="switchView('manager')">📊 Manager Dashboard</button>
+  </div>
+
+  <!-- ═══ EMPLOYEE VIEW ═══ -->
+  <div id="employeeView" class="manager-panel active">
+    <div class="two-col">
+
+      <div>
+        <div class="feed-header">
+          <span class="feed-title">// Recent Submissions</span>
+          <div class="filters">
+            <button class="filter-btn active" onclick="filterCards('all', this)">All</button>
+            <button class="filter-btn" onclick="filterCards('positive', this)">👍 Pos</button>
+            <button class="filter-btn" onclick="filterCards('negative', this)">⚠️ Neg</button>
+            <button class="filter-btn" onclick="filterCards('neutral', this)">💬 Neutral</button>
+          </div>
+        </div>
+
+        <div class="search-wrap">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="searchInput" placeholder="Search feedback..." oninput="loadFeedback()" />
+        </div>
+
+        <div class="feedback-list" id="feedbackList">
+          <div class="empty-state">
+            <div class="icon">🏢</div>
+            <p>Join or create a workspace to see feedback</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar">
+
+        <div class="panel">
+          <div class="panel-header"><div class="panel-header-left"><span>✍️</span> Submit Feedback</div></div>
+          <div class="panel-body">
+            <div class="ws-info" id="wsInfoBadge">
+              Posting to <strong id="wsInfoName">—</strong><br/>
+              <div class="ws-code" id="wsInfoCode"></div>
+            </div>
+            <div class="anon-notice">
+              <div class="anon-dot"></div>
+              You'll get an anonymous token — even admins can't trace this back to you.
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Category</label>
+              <select class="form-select" id="feedCategory">
+                <option value="culture">Culture</option>
+                <option value="management">Management</option>
+                <option value="tools">Tools &amp; Tech</option>
+                <option value="process">Process</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Your Feedback</label>
+              <textarea class="form-textarea" id="feedText" placeholder="Share your thoughts honestly..." maxlength="500" oninput="updateCharCount()"></textarea>
+              <div class="char-counter" id="charCounter">0 / 500</div>
+            </div>
+
+            <button class="btn btn-primary" style="width:100%" onclick="submitFeedback()">Submit Anonymously →</button>
+
+            <div class="delete-section">
+              <label class="form-label">🗑 Delete by Token</label>
+              <div style="display:flex;gap:8px">
+                <input type="text" class="form-input" id="deleteToken" placeholder="anon_xxxxxxxxxx" style="flex:1"/>
+                <button class="btn btn-danger" onclick="deleteByToken()">Delete</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><div class="panel-header-left"><span>📊</span> Sentiment Breakdown</div></div>
+          <div class="panel-body">
+            <div class="chart-bars">
+              <div class="chart-row">
+                <span class="chart-label">Positive</span>
+                <div class="chart-track"><div class="chart-fill fill-positive" id="bar-pos"></div></div>
+                <span class="chart-pct" id="pct-pos">0%</span>
+              </div>
+              <div class="chart-row">
+                <span class="chart-label">Neutral</span>
+                <div class="chart-track"><div class="chart-fill fill-neutral" id="bar-neu"></div></div>
+                <span class="chart-pct" id="pct-neu">0%</span>
+              </div>
+              <div class="chart-row">
+                <span class="chart-label">Negative</span>
+                <div class="chart-track"><div class="chart-fill fill-negative" id="bar-neg"></div></div>
+                <span class="chart-pct" id="pct-neg">0%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><div class="panel-header-left"><span>🏷️</span> Top Themes</div></div>
+          <div class="panel-body" style="padding-top:0.5rem">
+            <div id="themeList"><p style="font-size:0.75rem;color:var(--muted)">No data yet</p></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ MANAGER VIEW ═══ -->
+  <div id="managerView" class="manager-panel">
+
+    <div class="lock-overlay" id="lockOverlay">
+      <div class="lock-icon">🔐</div>
+      <h3>Manager Access Required</h3>
+      <p>This dashboard is restricted to managers. Enter your passcode to view aggregated insights — you will never see who wrote what.</p>
+      <div class="lock-form">
+        <input type="password" id="passcodeInput" placeholder="Enter passcode..." onkeydown="if(event.key==='Enter')unlockManager()"/>
+        <button class="btn btn-primary" onclick="unlockManager()">Unlock</button>
+      </div>
+      <p style="font-size:0.65rem;margin-top:0.5rem;color:var(--muted)">Join a workspace first, then enter its manager passcode.</p>
+    </div>
+
+    <div id="managerContent" style="display:none">
+      <div class="two-col">
+        <div>
+          <div class="manager-feed-header">
+            <span class="feed-title">// All Submissions</span>
+            <button class="btn-export" onclick="exportCSV()">⬇ Export CSV</button>
+          </div>
+          <div class="feedback-list" id="managerFeedList"></div>
+        </div>
+        <div class="sidebar">
+
+          <div class="panel">
+            <div class="panel-header"><div class="panel-header-left"><span>🎯</span> Health Score</div></div>
+            <div class="panel-body">
+              <div class="score-ring">
+                <div class="ring-wrap">
+                  <svg width="80" height="80" viewBox="0 0 80 80">
+                    <circle cx="40" cy="40" r="32" fill="none" stroke="#1a1a24" stroke-width="8"/>
+                    <circle cx="40" cy="40" r="32" fill="none" stroke="url(#ringGrad)" stroke-width="8"
+                      stroke-dasharray="201" id="healthArc" stroke-dashoffset="201" stroke-linecap="round"/>
+                    <defs>
+                      <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stop-color="#00e5a0"/>
+                        <stop offset="100%" stop-color="#7b61ff"/>
+                      </linearGradient>
+                    </defs>
+                  </svg>
+                  <div class="ring-center" id="healthScore">—</div>
+                </div>
+                <div class="ring-desc">Aggregated sentiment score. <strong id="healthLabel" style="color:var(--accent)">Loading…</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header"><div class="panel-header-left"><span>📈</span> Weekly Trend</div></div>
+            <div class="panel-body">
+              <div class="trend-canvas-wrap">
+                <canvas id="trendChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header"><div class="panel-header-left"><span>📊</span> Key Metrics</div></div>
+            <div class="panel-body" style="padding-top:0.5rem">
+              <div class="insight-card">
+                <div class="insight-label">Total submissions</div>
+                <div class="insight-value" style="color:var(--accent)" id="m-total">—</div>
+              </div>
+              <div class="insight-card">
+                <div class="insight-label">Top category</div>
+                <div class="insight-value" style="font-size:1rem;color:#fbbf24" id="m-top-cat">—</div>
+              </div>
+              <div class="insight-card">
+                <div class="insight-label">Negative feedback rate</div>
+                <div class="insight-value" style="color:var(--warn)" id="m-neg-rate">—</div>
+              </div>
+              <div class="insight-card">
+                <div class="insight-label">Anon tokens issued</div>
+                <div class="insight-value" style="color:var(--neutral)" id="m-tokens">—</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header"><div class="panel-header-left"><span>⚡</span> Action Items</div><button class="btn-export" onclick="addAction()">+ Add</button></div>
+            <div class="panel-body">
+              <div style="display:flex;flex-direction:column" id="actionList"></div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Token Modal -->
+<div class="modal-overlay" id="tokenModal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('tokenModal')">✕</button>
+    <div class="modal-title">Feedback submitted 🎉</div>
+    <div class="modal-sub">Posted anonymously. <strong>Save your token</strong> — use it to delete your submission later. We cannot recover it.</div>
+    <div class="token-display">
+      <div class="token-value" id="tokenValue">—</div>
+      <div class="token-hint">Your anonymous identity token</div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-primary" style="flex:1" onclick="copyToken()">Copy Token</button>
+      <button class="btn btn-ghost" style="flex:1" onclick="closeModal('tokenModal')">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Create Workspace Modal -->
+<div class="modal-overlay" id="createModal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('createModal')">✕</button>
+    <div class="modal-title">Create a Workspace</div>
+    <div class="modal-sub">Set up an anonymous feedback channel for your team. Share the invite code with employees.</div>
+    <div class="form-group">
+      <label class="form-label">Workspace Name</label>
+      <input type="text" class="form-input" placeholder="e.g. Acme Corp Engineering" id="wsName"
+        onkeydown="if(event.key==='Enter')createWorkspace()"/>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Manager Passcode</label>
+      <input type="password" class="form-input" placeholder="Min 6 characters" id="wsPass"
+        onkeydown="if(event.key==='Enter')createWorkspace()"/>
+    </div>
+    <button class="btn btn-primary" style="width:100%;margin-top:0.5rem" onclick="createWorkspace()">Create Workspace →</button>
+  </div>
+</div>
+
+<!-- Join Workspace Modal -->
+<div class="modal-overlay" id="joinModal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('joinModal')">✕</button>
+    <div class="modal-title">Join a Workspace</div>
+    <div class="modal-sub">Enter the invite code from your manager to start submitting anonymous feedback.</div>
+    <div class="form-group">
+      <label class="form-label">Workspace Code</label>
+      <input type="text" class="form-input" placeholder="e.g. ACMEXYZ1" id="joinCode" style="text-transform:uppercase"
+        onkeydown="if(event.key==='Enter')joinWorkspace()"/>
+    </div>
+    <button class="btn btn-primary" style="width:100%;margin-top:0.5rem" onclick="joinWorkspace()">Join →</button>
+  </div>
+</div>
+
+<div class="toast" id="toast">
+  <span>✓</span>
+  <span id="toastMsg">Done!</span>
+</div>
+
+<script src="/js/api.js"></script>
+<script src="/js/app.js"></script>
+
+<script>
+// Wire up manager metrics from analytics data
+const _origRenderAnalytics = renderAnalytics;
+window.renderAnalytics = function(data) {
+  _origRenderAnalytics(data);
+  // Extra manager metrics
+  document.getElementById('m-total').textContent = data.total;
+  const topCat = data.categories.sort((a,b)=>b.count-a.count)[0];
+  document.getElementById('m-top-cat').textContent = topCat ? topCat._id : '—';
+  const negRate = data.total
+    ? Math.round(((data.sentiment.negative||0)/data.total)*100) + '%'
+    : '—';
+  document.getElementById('m-neg-rate').textContent = negRate;
+  document.getElementById('m-tokens').textContent = data.total;
+  document.getElementById('stat-workspaces').textContent = state.workspace?.code || '—';
+};
+
+// Hide CTA once workspace is set
+const _origSetActiveWorkspace = setActiveWorkspace;
+window.setActiveWorkspace = function(ws) {
+  _origSetActiveWorkspace(ws);
+  document.getElementById('noWsCta').classList.remove('show');
+  document.getElementById('stat-workspaces').textContent = ws.code;
+};
+</script>
+
+</body>
+</html>
