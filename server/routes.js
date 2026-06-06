@@ -1,64 +1,104 @@
 // server/routes.js
-const express  = require('express');
+const express    = require('express');
+const bcrypt     = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
-const rateLimit = require('express-rate-limit');
+const rateLimit  = require('express-rate-limit');
+
 const { Workspace, Feedback, ActionItem } = require('./models');
 const { analyseSentiment } = require('./sentiment');
+const { signManagerToken, requireManager } = require('./auth');
 
 const router = express.Router();
+const BCRYPT_ROUNDS = 10;
 
 // ── RATE LIMITERS ─────────────────────────────────────────────────────────
 const submitLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,  // 15 min
+  windowMs: 15 * 60 * 1000,
   max: 20,
-  message: { error: 'Too many submissions. Try again later.' }
+  message: { error: 'Too many submissions — try again later.' },
 });
 
 const authLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   max: 10,
-  message: { error: 'Too many auth attempts.' }
+  message: { error: 'Too many auth attempts — try again later.' },
 });
 
 // ── HELPERS ───────────────────────────────────────────────────────────────
 function generateWsCode(name) {
-  const slug = name.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4).padEnd(4,'X');
-  const rand = Math.random().toString(36).substring(2,6).toUpperCase();
+  const slug = name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4).padEnd(4, 'X');
+  const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
   return slug + rand;
 }
 
 function generateToken() {
-  return 'anon_' + uuidv4().replace(/-/g,'').slice(0,10);
+  return 'anon_' + uuidv4().replace(/-/g, '').slice(0, 16);
+}
+
+/** Escape user input before using in a regex to prevent ReDoS. */
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Build a feedback query from GET params — safe and validated. */
+function buildFeedbackQuery(code, { filter, search }) {
+  const query = { workspaceCode: code.toUpperCase() };
+  if (filter && filter !== 'all' && ['positive','neutral','negative'].includes(filter)) {
+    query.sentiment = filter;
+  }
+  if (search && typeof search === 'string') {
+    const q = search.trim().slice(0, 100);
+    if (q.length >= 3) {
+      // Prefer MongoDB text index for longer queries
+      query.$text = { $search: q };
+    } else if (q.length > 0) {
+      // Regex fallback for short queries — escaped to prevent ReDoS
+      query.text = { $regex: escapeRegex(q), $options: 'i' };
+    }
+  }
+  return query;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// WORKSPACE ROUTES
+// HEALTH
+// ═══════════════════════════════════════════════════════════════════════════
+router.get('/health', (_req, res) => {
+  res.json({ ok: true, service: 'OpenDesk API', version: '2.0.0' });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// WORKSPACES
 // ═══════════════════════════════════════════════════════════════════════════
 
 // POST /api/workspaces — create workspace
 router.post('/workspaces', async (req, res) => {
   try {
     const { name, passcode } = req.body;
-    if (!name || !passcode) return res.status(400).json({ error: 'Name and passcode required' });
-    if (passcode.length < 6)  return res.status(400).json({ error: 'Passcode must be ≥ 6 chars' });
+    if (!name || typeof name !== 'string') return res.status(400).json({ error: 'Workspace name required' });
+    if (!passcode || passcode.length < 6)  return res.status(400).json({ error: 'Passcode must be ≥ 6 characters' });
 
     let code, exists = true;
     while (exists) {
-      code  = generateWsCode(name);
+      code   = generateWsCode(name);
       exists = await Workspace.exists({ code });
     }
 
-    const ws = await Workspace.create({ name: name.trim(), code, passcode });
+    const passcodeHash = await bcrypt.hash(passcode, BCRYPT_ROUNDS);
+    const ws = await Workspace.create({ name: name.trim().slice(0, 80), code, passcodeHash });
+
     res.status(201).json({ code: ws.code, name: ws.name });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }
 });
 
-// GET /api/workspaces/:code — check workspace exists (public info only)
+// GET /api/workspaces/:code — public workspace info
 router.get('/workspaces/:code', async (req, res) => {
   try {
-    const ws = await Workspace.findOne({ code: req.params.code.toUpperCase() }, 'name code');
+    const ws = await Workspace.findOne(
+      { code: req.params.code.toUpperCase() },
+      'name code'
+    );
     if (!ws) return res.status(404).json({ error: 'Workspace not found' });
     res.json({ name: ws.name, code: ws.code });
   } catch {
@@ -66,80 +106,92 @@ router.get('/workspaces/:code', async (req, res) => {
   }
 });
 
-// POST /api/workspaces/:code/auth — verify manager passcode
+// POST /api/workspaces/:code/auth — verify manager passcode → return JWT
 router.post('/workspaces/:code/auth', authLimiter, async (req, res) => {
   try {
     const ws = await Workspace.findOne({ code: req.params.code.toUpperCase() });
     if (!ws) return res.status(404).json({ error: 'Workspace not found' });
-    if (req.body.passcode !== ws.passcode) return res.status(401).json({ error: 'Incorrect passcode' });
-    // In production: return a short-lived JWT here instead
-    res.json({ ok: true, workspaceName: ws.name });
+
+    const match = await bcrypt.compare(req.body.passcode || '', ws.passcodeHash);
+    if (!match) return res.status(401).json({ error: 'Incorrect passcode' });
+
+    const token = signManagerToken({ code: ws.code, name: ws.name });
+    res.json({ token, workspaceName: ws.name });
   } catch {
     res.status(500).json({ error: 'Server error' });
   }
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// FEEDBACK ROUTES
+// FEEDBACK
 // ═══════════════════════════════════════════════════════════════════════════
 
-// GET /api/workspaces/:code/feedback — list feedback (anonymous)
+// GET /api/workspaces/:code/feedback
+// Query params: filter, search, sort (newest|upvotes), page, limit, includeMeta
 router.get('/workspaces/:code/feedback', async (req, res) => {
   try {
-    const { filter, search, sort = 'newest' } = req.query;
-    const query = { workspaceCode: req.params.code.toUpperCase() };
-    if (filter && filter !== 'all') query.sentiment = filter;
-    if (search) query.text = { $regex: search, $options: 'i' };
+    const { sort = 'newest', page = '1', limit = '20', includeMeta } = req.query;
+    const pageNum  = Math.max(1, parseInt(page,  10) || 1);
+    const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
+    const skip     = (pageNum - 1) * limitNum;
 
-    const sortOpt = sort === 'upvotes' ? { upvotes: -1 } : { createdAt: -1 };
+    const query = buildFeedbackQuery(req.params.code, req.query);
+    const sortOpt = sort === 'upvotes'   ? { upvotes: -1 }
+                  : sort === 'relevance' && query.$text ? { score: { $meta: 'textScore' } }
+                  : { createdAt: -1 };
 
-    const items = await Feedback.find(query, '-__v')
-      .sort(sortOpt)
-      .limit(100)
-      .lean();
+    const [items, total] = await Promise.all([
+      Feedback.find(query, query.$text ? { score: { $meta: 'textScore' } } : '-token -__v')
+        .sort(sortOpt).skip(skip).limit(limitNum).lean(),
+      Feedback.countDocuments(query),
+    ]);
 
-    // Never expose the token in list view — only return tokenPrefix for display
-    const safe = items.map(f => ({
-      _id: f._id,
-      tokenPrefix: f.token.slice(0,12) + '…',
-      category:  f.category,
-      sentiment: f.sentiment,
-      text:      f.text,
-      upvotes:   f.upvotes,
-      createdAt: f.createdAt,
+    // Never expose the full token in list responses — only a short display prefix
+    const safe = items.map(({ token: _t, __v: _v, ...f }) => ({
+      ...f,
+      tokenPrefix: f.tokenPrefix || (String(f.token || '').slice(0, 12) + '…'),
     }));
 
+    if (includeMeta) {
+      return res.json({ meta: { total, page: pageNum, limit: limitNum, pages: Math.ceil(total / limitNum) }, items: safe });
+    }
     res.json(safe);
   } catch {
     res.status(500).json({ error: 'Server error' });
   }
 });
 
-// POST /api/workspaces/:code/feedback — submit feedback
+// POST /api/workspaces/:code/feedback — submit anonymous feedback
 router.post('/workspaces/:code/feedback', submitLimiter, async (req, res) => {
   try {
     const { text, category } = req.body;
-    if (!text || text.trim().length < 10)
+    if (!text || typeof text !== 'string' || text.trim().length < 10) {
       return res.status(400).json({ error: 'Feedback must be at least 10 characters' });
+    }
 
-    const ws = await Workspace.findOne({ code: req.params.code.toUpperCase() });
+    const ws = await Workspace.findOne({ code: req.params.code.toUpperCase() }, 'code name');
     if (!ws) return res.status(404).json({ error: 'Workspace not found' });
 
-    const { label: sentiment } = analyseSentiment(text);
+    const cleanText = text.trim().slice(0, 500);
+    const { label: sentiment, score: sentimentScore, signals } = analyseSentiment(cleanText);
     const token = generateToken();
 
     const fb = await Feedback.create({
       workspaceCode: ws.code,
       token,
-      category: category || 'other',
+      tokenPrefix: token.slice(0, 12) + '…',
+      category: ['culture','management','tools','process','other'].includes(category) ? category : 'other',
       sentiment,
-      text: text.trim().slice(0, 500),
+      sentimentScore,
+      text: cleanText,
     });
 
-    // Return the full token ONCE — never returned again
+    // Return the full token ONCE — it is never returned again
     res.status(201).json({
       token,
       sentiment,
+      sentimentScore,
+      signals,      // explainability: which words drove the score
       _id: fb._id,
       category: fb.category,
       createdAt: fb.createdAt,
@@ -149,7 +201,7 @@ router.post('/workspaces/:code/feedback', submitLimiter, async (req, res) => {
   }
 });
 
-// DELETE /api/feedback/token/:token — delete by token (user self-delete)
+// DELETE /api/feedback/token/:token — user self-delete by token
 router.delete('/feedback/token/:token', async (req, res) => {
   try {
     const result = await Feedback.findOneAndDelete({ token: req.params.token });
@@ -160,16 +212,24 @@ router.delete('/feedback/token/:token', async (req, res) => {
   }
 });
 
-// POST /api/workspaces/:code/feedback/:id/upvote — toggle upvote
+// POST /api/workspaces/:code/feedback/:id/upvote
 router.post('/workspaces/:code/feedback/:id/upvote', async (req, res) => {
   try {
-    const { delta } = req.body; // +1 or -1
-    const fb = await Feedback.findByIdAndUpdate(
-      req.params.id,
-      { $inc: { upvotes: delta === -1 ? -1 : 1 } },
-      { new: true }
-    );
-    if (!fb) return res.status(404).json({ error: 'Not found' });
+    const { delta } = req.body;
+    const inc = delta === -1 ? -1 : 1;
+
+    // Verify the feedback belongs to this workspace (prevents cross-workspace tampering)
+    const fb = await Feedback.findOne({
+      _id: req.params.id,
+      workspaceCode: req.params.code.toUpperCase(),
+    });
+    if (!fb) return res.status(404).json({ error: 'Feedback not found' });
+
+    // Guard: never go below 0
+    const newCount = Math.max(0, fb.upvotes + inc);
+    fb.upvotes = newCount;
+    await fb.save();
+
     res.json({ upvotes: fb.upvotes });
   } catch {
     res.status(500).json({ error: 'Server error' });
@@ -177,85 +237,100 @@ router.post('/workspaces/:code/feedback/:id/upvote', async (req, res) => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// ANALYTICS (manager only — in prod, guard with JWT middleware)
+// ANALYTICS  (manager-protected)
 // ═══════════════════════════════════════════════════════════════════════════
-
-// GET /api/workspaces/:code/analytics
-router.get('/workspaces/:code/analytics', async (req, res) => {
+router.get('/workspaces/:code/analytics', requireManager, async (req, res) => {
   try {
     const code = req.params.code.toUpperCase();
 
-    const [total, sentimentAgg, categoryAgg, weeklyAgg] = await Promise.all([
+    // Only allow the authenticated manager to query their own workspace
+    if (req.manager.code !== code) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const [total, sentimentAgg, categoryAgg, weeklyAgg, avgScore] = await Promise.all([
       Feedback.countDocuments({ workspaceCode: code }),
 
       Feedback.aggregate([
         { $match: { workspaceCode: code } },
-        { $group: { _id: '$sentiment', count: { $sum: 1 } } }
+        { $group: { _id: '$sentiment', count: { $sum: 1 } } },
       ]),
 
       Feedback.aggregate([
         { $match: { workspaceCode: code } },
-        { $group: { _id: '$category', count: { $sum: 1 } } }
+        { $group: { _id: '$category', count: { $sum: 1 } } },
       ]),
 
-      // Last 7 days, grouped by day
       Feedback.aggregate([
         { $match: {
             workspaceCode: code,
-            createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
-          }
-        },
+            createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+        }},
         { $group: {
-            _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
-            count: { $sum: 1 },
-            positive: { $sum: { $cond: [{ $eq: ['$sentiment','positive'] }, 1, 0] } }
-          }
-        },
-        { $sort: { _id: 1 } }
+            _id:      { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+            count:    { $sum: 1 },
+            positive: { $sum: { $cond: [{ $eq: ['$sentiment', 'positive'] }, 1, 0] } },
+        }},
+        { $sort: { _id: 1 } },
+      ]),
+
+      // Average sentiment score across all feedback (numeric insight)
+      Feedback.aggregate([
+        { $match: { workspaceCode: code } },
+        { $group: { _id: null, avg: { $avg: '$sentimentScore' } } },
       ]),
     ]);
 
-    // Build sentiment map
     const sentMap = { positive: 0, neutral: 0, negative: 0 };
     sentimentAgg.forEach(s => { sentMap[s._id] = s.count; });
 
-    // Health score: weighted average
     const healthScore = total
-      ? Math.round(((sentMap.positive * 100 + sentMap.neutral * 50) / total))
+      ? Math.round((sentMap.positive * 100 + sentMap.neutral * 50) / total)
       : 50;
 
-    res.json({ total, sentiment: sentMap, categories: categoryAgg, weekly: weeklyAgg, healthScore });
+    const avgSentimentScore = avgScore[0] ? Math.round(avgScore[0].avg) : 50;
+
+    res.json({
+      total,
+      sentiment: sentMap,
+      categories: categoryAgg,
+      weekly: weeklyAgg,
+      healthScore,
+      avgSentimentScore,
+    });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// ACTION ITEMS
+// ACTION ITEMS  (manager-protected)
 // ═══════════════════════════════════════════════════════════════════════════
-
-// GET /api/workspaces/:code/actions
-router.get('/workspaces/:code/actions', async (req, res) => {
+router.get('/workspaces/:code/actions', requireManager, async (req, res) => {
   try {
+    if (req.manager.code !== req.params.code.toUpperCase()) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
     const items = await ActionItem.find(
       { workspaceCode: req.params.code.toUpperCase() },
       '-__v'
-    ).sort({ createdAt: -1 }).lean();
+    ).sort({ done: 1, createdAt: -1 }).lean();
     res.json(items);
   } catch {
     res.status(500).json({ error: 'Server error' });
   }
 });
 
-// POST /api/workspaces/:code/actions
-router.post('/workspaces/:code/actions', async (req, res) => {
+router.post('/workspaces/:code/actions', requireManager, async (req, res) => {
   try {
+    if (req.manager.code !== req.params.code.toUpperCase()) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
     const { text, urgency } = req.body;
-    if (!text) return res.status(400).json({ error: 'Text required' });
-    const ws = await Workspace.findOne({ code: req.params.code.toUpperCase() });
-    if (!ws) return res.status(404).json({ error: 'Workspace not found' });
+    if (!text || typeof text !== 'string') return res.status(400).json({ error: 'Text required' });
+
     const item = await ActionItem.create({
-      workspaceCode: ws.code,
+      workspaceCode: req.params.code.toUpperCase(),
       text: text.trim().slice(0, 200),
       urgency: ['high','medium','low'].includes(urgency) ? urgency : 'medium',
     });
@@ -265,11 +340,12 @@ router.post('/workspaces/:code/actions', async (req, res) => {
   }
 });
 
-// PATCH /api/actions/:id — toggle done
-router.patch('/actions/:id', async (req, res) => {
+router.patch('/actions/:id', requireManager, async (req, res) => {
   try {
     const item = await ActionItem.findById(req.params.id);
     if (!item) return res.status(404).json({ error: 'Not found' });
+    // Verify ownership
+    if (item.workspaceCode !== req.manager.code) return res.status(403).json({ error: 'Access denied' });
     item.done = !item.done;
     await item.save();
     res.json(item);
@@ -278,10 +354,12 @@ router.patch('/actions/:id', async (req, res) => {
   }
 });
 
-// DELETE /api/actions/:id
-router.delete('/actions/:id', async (req, res) => {
+router.delete('/actions/:id', requireManager, async (req, res) => {
   try {
-    await ActionItem.findByIdAndDelete(req.params.id);
+    const item = await ActionItem.findById(req.params.id);
+    if (!item) return res.status(404).json({ error: 'Not found' });
+    if (item.workspaceCode !== req.manager.code) return res.status(403).json({ error: 'Access denied' });
+    await item.deleteOne();
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: 'Server error' });
